@@ -8,7 +8,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import media.grab.os.R
+import media.grab.os.i18n.AppStrings
 
 object NotificationHelper {
 
@@ -42,8 +42,9 @@ object NotificationHelper {
 
     fun progressNotification(context: Context, title: String, progress: Int): android.app.Notification {
         ensureChannel(context)
+        val s = AppStrings.current()
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setContentTitle("Downloading")
+            .setContentTitle(s.notifDownloading)
             .setContentText(title.ifBlank { "Media" })
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setOngoing(true)
@@ -56,8 +57,9 @@ object NotificationHelper {
 
     fun notifyDone(context: Context, id: Int, title: String, success: Boolean, detail: String) {
         ensureChannel(context)
+        val s = AppStrings.current()
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setContentTitle(if (success) "Download complete" else "Download failed")
+            .setContentTitle(if (success) s.notifDoneSuccess else s.notifDoneFailed)
             .setContentText(title.ifBlank { detail })
             .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
             .setSmallIcon(if (success) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)

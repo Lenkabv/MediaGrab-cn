@@ -4,10 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,6 +23,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,51 +34,108 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import media.grab.os.data.cookies.CookieStore
 import media.grab.os.data.preferences.AccessMode
+import media.grab.os.data.preferences.AppLanguage
 import media.grab.os.data.preferences.ThemeMode
 import media.grab.os.download.YtDlpEngine
+import media.grab.os.i18n.LocalStrings
+import media.grab.os.i18n.localizedLabel
 import media.grab.os.privileged.RootHelper
 import media.grab.os.privileged.ShizukuHelper
 import media.grab.os.ui.AppViewModel
+import media.grab.os.ui.login.InstagramLoginActivity
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
+    val s = LocalStrings.current
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
     var engineMsg by remember { mutableStateOf("") }
     var updating by remember { mutableStateOf(false) }
+    var igLoggedIn by remember { mutableStateOf(CookieStore.hasInstagramSession(context)) }
+
+    val igLoginLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        igLoggedIn = CookieStore.hasInstagramSession(context)
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(s.settingsTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
 
-        SettingsCard("Appearance") {
-            Text("Theme", style = MaterialTheme.typography.bodyMedium)
+        SettingsCard(s.appearanceSection) {
+            Text(s.languageLabel, style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = settings.language == AppLanguage.ZH,
+                    onClick = { vm.setLanguage(AppLanguage.ZH) },
+                    label = { Text(s.languageZh) }
+                )
+                FilterChip(
+                    selected = settings.language == AppLanguage.EN,
+                    onClick = { vm.setLanguage(AppLanguage.EN) },
+                    label = { Text(s.languageEn) }
+                )
+            }
+            HorizontalDivider()
+            Text(s.themeLabel, style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.entries.forEach { mode ->
                     FilterChip(
                         selected = settings.themeMode == mode,
                         onClick = { vm.setTheme(mode) },
-                        label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                        label = { Text(mode.localizedLabel(s)) }
                     )
                 }
             }
         }
 
-        SettingsCard("Download engine") {
+        SettingsCard(s.instagramSection) {
             Text(
-                "yt-dlp powers downloads from 1000+ sites. Keep it updated so new site changes keep working.",
+                s.instagramAccountDesc,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text("Version: ${YtDlpEngine.ytdlpVersion ?: "initializing…"}", style = MaterialTheme.typography.bodySmall)
+            Text(
+                text = if (igLoggedIn) s.instagramLoggedIn else s.instagramNotLoggedIn,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (igLoggedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = { igLoginLauncher.launch(Intent(context, InstagramLoginActivity::class.java)) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (igLoggedIn) s.instagramReloginBtn else s.instagramLoginBtn)
+            }
+            if (igLoggedIn) {
+                TextButton(
+                    onClick = {
+                        CookieStore.clearInstagramCookies(context)
+                        igLoggedIn = false
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(s.instagramLogoutBtn)
+                }
+            }
+        }
+
+        SettingsCard(s.engineSection) {
+            Text(
+                s.engineDesc,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text("${s.engineVersionPrefix}${YtDlpEngine.ytdlpVersion ?: s.initializing}", style = MaterialTheme.typography.bodySmall)
             OutlinedButton(
                 onClick = {
                     if (!updating) {
-                        updating = true; engineMsg = "Updating…"
+                        updating = true; engineMsg = s.updating
                         vm.updateEngine { result -> engineMsg = result; updating = false }
                     }
                 },
@@ -84,17 +144,17 @@ fun SettingsScreen(vm: AppViewModel) {
             ) {
                 if (updating) {
                     CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp), strokeWidth = 2.dp)
-                    Text("Updating…")
-                } else Text("Update engine (yt-dlp)")
+                    Text(s.updating)
+                } else Text(s.updateEngineBtn)
             }
             if (engineMsg.isNotBlank()) {
                 Text(engineMsg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
         }
 
-        SettingsCard("Access mode") {
+        SettingsCard(s.accessSection) {
             Text(
-                "Downloads to /Download/ need no root. These modes are for grabbing from protected locations.",
+                s.accessDesc,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -103,7 +163,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     FilterChip(
                         selected = settings.accessMode == mode,
                         onClick = { vm.setAccessMode(mode) },
-                        label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                        label = { Text(mode.localizedLabel(s)) }
                     )
                 }
             }
@@ -112,27 +172,33 @@ fun SettingsScreen(vm: AppViewModel) {
             Text("Root: ${RootHelper.statusText()}", style = MaterialTheme.typography.bodySmall)
         }
 
-        SettingsCard("Permissions") {
+        SettingsCard(s.permissionsSection) {
             OutlinedButton(onClick = { openAppNotificationSettings(context) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Notification settings")
+                Text(s.notifSettings)
             }
             OutlinedButton(onClick = { openAccessibilitySettings(context) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Accessibility (floating button)")
+                Text(s.accessibilitySettings)
             }
             OutlinedButton(onClick = { openOverlaySettings(context) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Display over other apps")
+                Text(s.overlaySettings)
             }
         }
 
-        SettingsCard("About") {
-            Text("MediaGrab v1.0.0", style = MaterialTheme.typography.bodyMedium)
-            Text("Free & open-source · GPL-3.0 · No ads, no telemetry.",
+        SettingsCard(s.aboutSection) {
+            Text("MediaGrab v1.0.2", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                s.aboutDesc,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onClick = { openUrl(context, "https://github.com/omersusin/MediaGrab") },
-                modifier = Modifier.fillMaxWidth()) { Text("Source code") }
-            OutlinedButton(onClick = { openUrl(context, "https://www.gnu.org/licenses/gpl-3.0.html") },
-                modifier = Modifier.fillMaxWidth()) { Text("License") }
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = { openUrl(context, "https://github.com/omersusin/MediaGrab") },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(s.sourceCodeBtn) }
+            OutlinedButton(
+                onClick = { openUrl(context, "https://www.gnu.org/licenses/gpl-3.0.html") },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(s.licenseBtn) }
         }
     }
 }

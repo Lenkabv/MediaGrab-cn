@@ -10,6 +10,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import media.grab.os.MediaGrabApp
 import media.grab.os.data.model.Download
 import media.grab.os.data.model.DownloadFormat
@@ -19,7 +21,8 @@ import media.grab.os.data.model.Platform
 import media.grab.os.data.repository.DownloadRepository
 import media.grab.os.extractor.ExtractorRegistry
 import media.grab.os.extractor.MediaInfo
-import media.grab.os.network.HttpClient
+import media.grab.os.extractor.extractors.InstagramLoginRequiredException
+import media.grab.os.i18n.AppStrings
 import media.grab.os.notif.NotificationHelper
 import java.io.File
 import java.util.UUID
@@ -27,19 +30,22 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Foreground service that performs downloads.
- *  1) yt-dlp engine (1000+ sites, real video/audio with the chosen quality).
- *  2) Fallback to meta-scraper + OkHttp for pure image posts.
+ *  1) Fast direct extraction + parallel range downloads for X / Twitter (including batch multi-media
+ *     and max-quality GIF conversion) and Instagram Reels / carousels.
+ *  2) yt-dlp + aria2c engine (1000+ sites, real video/audio with the chosen quality).
+ *  3) Fallback to meta-scraper + OkHttp for pure image posts.
  */
 class DownloadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val active = AtomicInteger(0)
+    private val batchSemaphore = Semaphore(3)
     private lateinit var repo: DownloadRepository
 
     override fun onCreate() {
         super.onCreate()
         repo = (application as MediaGrabApp).container.downloadRepository
-        updateForeground("Starting…", 0)
+        updateForeground(AppStrings.current().notifDownloading, 0)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -74,34 +80,87 @@ class DownloadService : Service() {
         repo.upsert(item)
         updateForeground(platform.displayName, 0)
 
-        // Fast path for X / Twitter: avoids yt-dlp cold start and cleanly detects native GIFs.
-        if (platform == Platform.TWITTER && !format.isAudio) {
+        // Fast path for X / Twitter and Instagram (multi-media batch, X GIFs, IG Reels)
+        if ((platform == Platform.TWITTER || platform == Platform.INSTAGRAM) && !format.isAudio) {
             val fastResult = runCatching {
                 val mediaList = ExtractorRegistry.extract(url)
-                val selected = pickMediaForFormat(mediaList, format)
-                val shouldUseDirect = format.isGif ||
-                    selected.isAnimatedGif ||
-                    selected.mediaType == MediaType.GIF ||
-                    selected.mediaType == MediaType.IMAGE ||
-                    format == DownloadFormat.BEST
+                val selectedList = pickMediaItemsForFormat(mediaList, format)
+                val first = selectedList.first()
+                val shouldUseDirect = if (platform == Platform.INSTAGRAM) {
+                    selectedList.isNotEmpty()
+                } else {
+                    format.isGif ||
+                        selectedList.size > 1 ||
+                        first.isAnimatedGif ||
+                        first.mediaType == MediaType.GIF ||
+                        first.mediaType == MediaType.IMAGE ||
+                        format == DownloadFormat.BEST
+                }
                 if (!shouldUseDirect) {
                     return@runCatching false
                 }
-                downloadDirectMedia(item, platform, format, selected, notifId)
+
+                if (selectedList.size == 1) {
+                    downloadDirectMedia(item, platform, format, first, notifId)
+                } else {
+                    val total = selectedList.size
+                    for (index in 1 until total) {
+                        val subMedia = selectedList[index]
+                        val subId = UUID.randomUUID().toString()
+                        val subNotifId = subId.hashCode() and 0xFFFF
+                        val subTitle = indexedTitle(subMedia.title, platform, index + 1, total)
+                        val subType = if (format.isGif || (subMedia.isAnimatedGif && format == DownloadFormat.BEST)) {
+                            MediaType.GIF
+                        } else {
+                            subMedia.mediaType
+                        }
+                        val subItem = Download(
+                            id = subId,
+                            url = url,
+                            platform = platform,
+                            mediaType = subType,
+                            title = subTitle,
+                            status = DownloadStatus.QUEUED,
+                            thumbnailUrl = subMedia.thumbnailUrl
+                        )
+                        repo.upsert(subItem)
+                        active.incrementAndGet()
+                        scope.launch {
+                            try {
+                                batchSemaphore.withPermit {
+                                    downloadDirectMedia(subItem, platform, format, subMedia, subNotifId, titleOverride = subTitle)
+                                }
+                            } catch (t: Throwable) {
+                                finishFailure(subItem, t.message ?: "Download failed.", subNotifId)
+                            } finally {
+                                stopIfIdle()
+                            }
+                        }
+                    }
+
+                    val firstTitle = indexedTitle(first.title, platform, 1, total)
+                    runCatching {
+                        downloadDirectMedia(item, platform, format, first, notifId, titleOverride = firstTitle)
+                    }.onFailure { err ->
+                        finishFailure(item, err.message ?: "Download failed.", notifId)
+                    }
+                }
                 true
             }
+
             if (fastResult.getOrDefault(false)) {
                 stopIfIdle()
                 return
             }
+
             val fastErr = fastResult.exceptionOrNull()
-            if (format.isGif && fastErr is NoGifMediaException) {
-                finishFailure(item, fastErr.message ?: "No GIF or video found in this X post.", notifId)
+            if (fastErr is NoGifMediaException || fastErr is InstagramLoginRequiredException) {
+                finishFailure(item, fastErr.message ?: AppStrings.current().noGifOrVideoFound, notifId)
                 stopIfIdle()
                 return
             }
             if (fastErr != null) {
-                android.util.Log.w("DownloadService", "Twitter fast path failed, falling back to yt-dlp: ${fastErr.message}")
+                android.util.Log.w("DownloadService", "${platform.displayName} fast path failed, falling back to yt-dlp: ${fastErr.message}")
             }
         }
 
@@ -137,12 +196,14 @@ class DownloadService : Service() {
                 item = item.copy(status = DownloadStatus.EXTRACTING)
                 repo.upsert(item)
                 val mediaList = ExtractorRegistry.extract(url)
-                val media = pickMediaForFormat(mediaList, format)
-                downloadDirectMedia(item, platform, format, media, notifId)
+                val selected = pickMediaItemsForFormat(mediaList, format).first()
+                downloadDirectMedia(item, platform, format, selected, notifId)
             }.onFailure { err ->
                 val msg = buildString {
                     append(err.message ?: "Download failed.")
-                    if (ytError != null) append("  (engine: $ytError)")
+                    if (ytError != null && err !is InstagramLoginRequiredException && err !is NoGifMediaException) {
+                        append("  (engine: $ytError)")
+                    }
                 }
                 finishFailure(item, msg, notifId)
             }
@@ -152,15 +213,22 @@ class DownloadService : Service() {
 
     private class NoGifMediaException(message: String) : IllegalStateException(message)
 
-    private fun pickMediaForFormat(mediaList: List<MediaInfo>, format: DownloadFormat): MediaInfo {
+    private fun pickMediaItemsForFormat(mediaList: List<MediaInfo>, format: DownloadFormat): List<MediaInfo> {
+        if (mediaList.isEmpty()) throw IllegalStateException("No media found.")
         return if (format.isGif) {
-            mediaList.firstOrNull { it.isAnimatedGif || it.mediaType == MediaType.GIF }
-                ?: mediaList.firstOrNull { it.mediaType == MediaType.VIDEO }
-                ?: throw NoGifMediaException("No GIF or video found in this X post.")
+            val gifs = mediaList.filter { it.isAnimatedGif || it.mediaType == MediaType.GIF }
+            if (gifs.isNotEmpty()) return gifs
+            val videos = mediaList.filter { it.mediaType == MediaType.VIDEO }
+            if (videos.isNotEmpty()) return videos
+            throw NoGifMediaException(AppStrings.current().noGifOrVideoFound)
         } else {
-            mediaList.firstOrNull { it.isAnimatedGif || it.mediaType == MediaType.GIF }
-                ?: mediaList.first()
+            mediaList
         }
+    }
+
+    private fun indexedTitle(rawTitle: String, platform: Platform, index: Int, total: Int): String {
+        val base = rawTitle.ifBlank { defaultName(platform) }
+        return if (total > 1) "$base ($index/$total)" else base
     }
 
     private fun downloadDirectMedia(
@@ -168,12 +236,14 @@ class DownloadService : Service() {
         platform: Platform,
         format: DownloadFormat,
         media: MediaInfo,
-        notifId: Int
+        notifId: Int,
+        titleOverride: String? = null
     ) {
         val wantGif = format.isGif || (media.isAnimatedGif && format == DownloadFormat.BEST)
+        val resolvedTitle = titleOverride ?: media.title.ifBlank { initialItem.title }
         var item = initialItem.copy(
             status = DownloadStatus.DOWNLOADING,
-            title = media.title.ifBlank { initialItem.title },
+            title = resolvedTitle,
             mediaType = if (wantGif) MediaType.GIF else media.mediaType,
             thumbnailUrl = media.thumbnailUrl
         )
@@ -196,7 +266,7 @@ class DownloadService : Service() {
                 return
             }
 
-            updateForeground("Converting to GIF…", 92)
+            updateForeground(AppStrings.current().notifConvertingGif, 92)
             val conversion = runCatching { GifConverter.convertToGif(this, temp, cacheDir) }
             val gifFile = conversion.getOrNull()
             if (gifFile != null) {
@@ -231,24 +301,7 @@ class DownloadService : Service() {
 
     private fun downloadToTemp(url: String, ext: String, onProgress: (Int) -> Unit): File {
         val temp = File.createTempFile("dl_", ".$ext", cacheDir)
-        HttpClient.client.newCall(HttpClient.request(url, mobile = true)).execute().use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
-            val body = resp.body ?: throw IllegalStateException("Empty body")
-            val total = body.contentLength()
-            body.byteStream().use { input ->
-                temp.outputStream().use { output ->
-                    val buf = ByteArray(64 * 1024)
-                    var read: Int; var done = 0L; var lastPct = -1
-                    while (input.read(buf).also { read = it } != -1) {
-                        output.write(buf, 0, read); done += read
-                        if (total > 0) {
-                            val pct = ((done * 100) / total).toInt()
-                            if (pct != lastPct) { lastPct = pct; onProgress(pct) }
-                        }
-                    }
-                }
-            }
-        }
+        ParallelDownloader.downloadToFile(url, temp, onProgress = onProgress)
         return temp
     }
 
@@ -258,8 +311,14 @@ class DownloadService : Service() {
             localUri = uri, completedAt = System.currentTimeMillis(), errorMessage = null
         )
         repo.upsert(done)
-        NotificationHelper.notifyDone(this, notifId, done.title.ifBlank { done.platform.displayName },
-            true, "Saved to Download/${FileSaver.SUBDIR}/")
+        val detail = String.format(AppStrings.current().notifSavedTo, FileSaver.SUBDIR)
+        NotificationHelper.notifyDone(
+            this,
+            notifId,
+            done.title.ifBlank { done.platform.displayName },
+            true,
+            detail
+        )
     }
 
     private fun finishFailure(base: Download, message: String, notifId: Int) {

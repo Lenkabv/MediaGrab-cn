@@ -6,6 +6,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import media.grab.os.download.DownloadService
+import media.grab.os.i18n.AppStrings
 import media.grab.os.ui.MainActivity
 
 /**
@@ -41,12 +42,13 @@ class MediaAccessibilityService : AccessibilityService() {
     }
 
     private fun onButtonTap() {
+        val s = AppStrings.current()
         val url = findUrl(rootInActiveWindow)
         if (url != null) {
             DownloadService.start(this, url)
-            Toast.makeText(this, "MediaGrab: downloading…", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, s.bubbleDownloadingToast, Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(this, "Opening MediaGrab — grabbing the copied link…", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, s.quickGrabOpening, Toast.LENGTH_SHORT).show()
             val launch = Intent(this, MainActivity::class.java).apply {
                 action = MainActivity.ACTION_QUICK_GRAB
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

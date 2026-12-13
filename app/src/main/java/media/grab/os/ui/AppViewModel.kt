@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import media.grab.os.MediaGrabApp
 import media.grab.os.data.model.DownloadStatus
 import media.grab.os.data.preferences.AccessMode
+import media.grab.os.data.preferences.AppLanguage
 import media.grab.os.data.preferences.Settings
 import media.grab.os.data.preferences.ThemeMode
 import media.grab.os.download.DownloadService
@@ -53,6 +54,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setTheme(mode: ThemeMode) = viewModelScope.launch { prefs.setTheme(mode) }
     fun setAccessMode(mode: AccessMode) = viewModelScope.launch { prefs.setAccessMode(mode) }
+    fun setLanguage(language: AppLanguage) = viewModelScope.launch { prefs.setLanguage(language) }
+    fun toggleLanguage() {
+        val next = if (settings.value.language == AppLanguage.ZH) AppLanguage.EN else AppLanguage.ZH
+        setLanguage(next)
+    }
     fun completeOnboarding() = viewModelScope.launch { prefs.setOnboardingDone(true) }
 
     val activeCount get() = downloads.value.count {

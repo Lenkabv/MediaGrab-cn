@@ -3,15 +3,20 @@ package media.grab.os.ui.home
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -24,11 +29,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import media.grab.os.data.model.DownloadStatus
+import media.grab.os.i18n.LocalStrings
 import media.grab.os.ui.AppViewModel
 import media.grab.os.ui.components.DownloadRow
 
 @Composable
 fun HomeScreen(vm: AppViewModel, onGoToPaste: () -> Unit) {
+    val s = LocalStrings.current
     val downloads by vm.downloads.collectAsState()
     val active = downloads.filter {
         it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.EXTRACTING || it.status == DownloadStatus.QUEUED
@@ -42,29 +49,39 @@ fun HomeScreen(vm: AppViewModel, onGoToPaste: () -> Unit) {
             ExtendedFloatingActionButton(
                 onClick = onGoToPaste,
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("New") }
+                text = { Text(s.newDownloadFab) }
             )
         }
     ) { p ->
         LazyColumn(Modifier.fillMaxSize().padding(p)) {
             item {
-                Text(
-                    "MediaGrab",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        s.appName,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FilledTonalButton(onClick = { vm.toggleLanguage() }) {
+                        Icon(Icons.Filled.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(s.langToggleShort)
+                    }
+                }
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StatCard(Modifier.weight(1f), "Total", total.toString())
-                    StatCard(Modifier.weight(1f), "Completed", completed.toString())
-                    StatCard(Modifier.weight(1f), "Active", active.size.toString())
+                    StatCard(Modifier.weight(1f), s.total, total.toString())
+                    StatCard(Modifier.weight(1f), s.completed, completed.toString())
+                    StatCard(Modifier.weight(1f), s.active, active.size.toString())
                 }
             }
             if (active.isNotEmpty()) {
-                item { SectionHeader("Active") }
+                item { SectionHeader(s.activeSection) }
                 items(active, key = { it.id }) { DownloadRow(it, vm::retry, vm::delete) }
             }
-            item { SectionHeader(if (recent.isEmpty()) "No downloads yet" else "Recent") }
+            item { SectionHeader(if (recent.isEmpty()) s.noDownloadsYet else s.recentSection) }
             items(recent, key = { it.id }) { DownloadRow(it, vm::retry, vm::delete) }
         }
     }

@@ -9,7 +9,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Gif
@@ -21,34 +20,40 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import media.grab.os.data.model.DownloadFormat
 import media.grab.os.data.model.Platform
 import media.grab.os.download.DownloadService
+import media.grab.os.i18n.AppStrings
+import media.grab.os.i18n.LocalStrings
 import media.grab.os.ui.theme.MediaGrabTheme
 
 class ShareReceiverActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val s = AppStrings.current()
         val shared = extractUrl(intent)
         if (shared == null) {
-            Toast.makeText(this, "No link found in shared text.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, s.noLinkInSharedText, Toast.LENGTH_SHORT).show()
             finish(); return
         }
         setContent {
-            MediaGrabTheme(darkTheme = isSystemInDarkTheme()) {
-                ConfirmDialog(
-                    url = shared,
-                    onDownload = { format ->
-                        DownloadService.start(this, shared, format)
-                        Toast.makeText(this, "MediaGrab: download queued", Toast.LENGTH_SHORT).show()
-                        finish()
-                    },
-                    onCancel = { finish() }
-                )
+            CompositionLocalProvider(LocalStrings provides s) {
+                MediaGrabTheme(darkTheme = isSystemInDarkTheme()) {
+                    ConfirmDialog(
+                        url = shared,
+                        onDownload = { format ->
+                            DownloadService.start(this, shared, format)
+                            Toast.makeText(this, s.downloadQueuedToast, Toast.LENGTH_SHORT).show()
+                            finish()
+                        },
+                        onCancel = { finish() }
+                    )
+                }
             }
         }
     }
@@ -62,15 +67,16 @@ class ShareReceiverActivity : ComponentActivity() {
 
 @Composable
 private fun ConfirmDialog(url: String, onDownload: (DownloadFormat) -> Unit, onCancel: () -> Unit) {
+    val s = LocalStrings.current
     val platform = Platform.fromUrl(url)
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Download from ${platform.displayName}?") },
+        title = { Text(String.format(s.shareTitleTemplate, platform.displayName)) },
         text = { Text(url, maxLines = 3, overflow = TextOverflow.Ellipsis) },
         confirmButton = {
             Button(onClick = { onDownload(DownloadFormat.BEST) }) {
                 Icon(Icons.Filled.Download, contentDescription = null)
-                Text("  Download")
+                Text("  ${s.downloadBtn}")
             }
         },
         dismissButton = {
@@ -78,14 +84,14 @@ private fun ConfirmDialog(url: String, onDownload: (DownloadFormat) -> Unit, onC
                 if (platform == Platform.TWITTER) {
                     OutlinedButton(onClick = { onDownload(DownloadFormat.GIF) }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Filled.Gif, contentDescription = null)
-                        Text("  Save as GIF")
+                        Text("  ${s.shareSaveGif}")
                     }
                 }
                 OutlinedButton(onClick = { onDownload(DownloadFormat.AUDIO_M4A) }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.MusicNote, contentDescription = null)
-                    Text("  Audio only")
+                    Text("  ${s.shareAudioOnly}")
                 }
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                TextButton(onClick = onCancel) { Text(s.cancel) }
             }
         }
     )

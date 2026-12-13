@@ -42,12 +42,13 @@ class TwitterExtractor : Extractor {
             )
         }
         if (host.endsWith("pbs.twimg.com")) {
+            val highRes = upgradeTwitterImageUrl(trimmed)
             return listOf(
                 MediaInfo(
-                    downloadUrl = trimmed,
+                    downloadUrl = highRes,
                     mediaType = MediaType.IMAGE,
                     title = "x_image",
-                    suggestedExtension = guessImageExt(trimmed)
+                    suggestedExtension = guessImageExt(highRes)
                 )
             )
         }
@@ -124,7 +125,15 @@ class TwitterExtractor : Extractor {
             val results = mutableListOf<MediaInfo>()
             for (el in entries) {
                 val obj = runCatching { el.jsonObject }.getOrNull() ?: continue
-                val mediaUrl = obj["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: continue
+                val bestVariantUrl = obj["variants"]?.jsonArray
+                    ?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+                    ?.filter { it["content_type"]?.jsonPrimitive?.contentOrNull == "video/mp4" }
+                    ?.maxByOrNull { it["bitrate"]?.jsonPrimitive?.longOrNull ?: 0L }
+                    ?.get("url")?.jsonPrimitive?.contentOrNull
+                    ?.takeIf { it.isNotBlank() }
+                val mediaUrl = bestVariantUrl
+                    ?: obj["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: continue
                 if (!seen.add(mediaUrl)) continue
                 val rawType = obj["type"]?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
                 val thumb = obj["thumbnail_url"]?.jsonPrimitive?.contentOrNull
@@ -206,13 +215,14 @@ class TwitterExtractor : Extractor {
                         )
                     }
                     "photo" -> {
-                        val photoUrl = thumb?.takeIf { it.isNotBlank() } ?: continue
+                        val rawUrl = thumb?.takeIf { it.isNotBlank() } ?: continue
+                        val photoUrl = upgradeTwitterImageUrl(rawUrl)
                         if (!seen.add(photoUrl)) continue
                         results += MediaInfo(
                             downloadUrl = photoUrl,
                             mediaType = MediaType.IMAGE,
                             title = title,
-                            thumbnailUrl = photoUrl,
+                            thumbnailUrl = rawUrl,
                             suggestedExtension = guessImageExt(photoUrl)
                         )
                     }
@@ -253,13 +263,26 @@ class TwitterExtractor : Extractor {
                     thumbnailUrl = thumb,
                     suggestedExtension = "mp4"
                 )
-                else -> MediaInfo(
-                    downloadUrl = mediaUrl,
-                    mediaType = MediaType.IMAGE,
-                    title = title,
-                    thumbnailUrl = thumb ?: mediaUrl,
-                    suggestedExtension = guessImageExt(mediaUrl)
-                )
+                else -> {
+                    val upgraded = upgradeTwitterImageUrl(mediaUrl)
+                    MediaInfo(
+                        downloadUrl = upgraded,
+                        mediaType = MediaType.IMAGE,
+                        title = title,
+                        thumbnailUrl = thumb ?: upgraded,
+                        suggestedExtension = guessImageExt(upgraded)
+                    )
+                }
+            }
+        }
+
+        internal fun upgradeTwitterImageUrl(url: String): String {
+            if (!url.contains("pbs.twimg.com/media/", ignoreCase = true)) return url
+            return when {
+                url.contains("name=", ignoreCase = true) ->
+                    url.replace(Regex("""name=[^&]+""", RegexOption.IGNORE_CASE), "name=orig")
+                url.contains("?") -> "$url&name=orig"
+                else -> "$url?name=orig"
             }
         }
 

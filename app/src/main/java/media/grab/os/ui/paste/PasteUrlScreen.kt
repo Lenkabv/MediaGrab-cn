@@ -4,9 +4,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,11 +33,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import media.grab.os.data.model.DownloadFormat
 import media.grab.os.data.model.Platform
+import media.grab.os.i18n.LocalStrings
+import media.grab.os.i18n.localizedLabel
 import media.grab.os.ui.AppViewModel
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PasteUrlScreen(vm: AppViewModel) {
+    val s = LocalStrings.current
     val context = LocalContext.current
     var url by remember { mutableStateOf("") }
     var format by remember { mutableStateOf(DownloadFormat.BEST) }
@@ -50,9 +51,9 @@ fun PasteUrlScreen(vm: AppViewModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Download media", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(s.pasteTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(
-            "1000+ sites via the built-in yt-dlp engine. Paste a link and pick a quality.",
+            s.pasteSubtitle,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -63,30 +64,34 @@ fun PasteUrlScreen(vm: AppViewModel) {
                     value = url,
                     onValueChange = { url = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Media URL") },
+                    label = { Text(s.mediaUrlLabel) },
                     placeholder = { Text("https://…") },
                     singleLine = false,
                     supportingText = platform?.let {
                         {
-                            val note = if (it == Platform.TWITTER) " · GIF posts auto-save as .gif" else ""
-                            Text("Detected: ${it.displayName}$note")
+                            val note = when (it) {
+                                Platform.TWITTER -> s.twitterGifHint
+                                Platform.INSTAGRAM -> s.instagramHint
+                                else -> ""
+                            }
+                            Text("${s.detectedPrefix}${it.displayName}$note")
                         }
                     }
                 )
                 OutlinedButton(onClick = { url = readClipboard(context) }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.ContentPaste, contentDescription = null)
-                    Text("  Paste from clipboard")
+                    Text("  ${s.pasteFromClipboard}")
                 }
             }
         }
 
-        Text("Quality / format", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(s.qualityFormatTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DownloadFormat.entries.forEach { f ->
                 FilterChip(
                     selected = format == f,
                     onClick = { format = f },
-                    label = { Text(f.label) }
+                    label = { Text(f.localizedLabel(s)) }
                 )
             }
         }
@@ -94,14 +99,14 @@ fun PasteUrlScreen(vm: AppViewModel) {
         Button(
             onClick = {
                 vm.download(url, format)
-                lastAction = "Queued (${format.label}). Check the Downloads tab for progress."
+                lastAction = String.format(s.queuedTemplate, format.localizedLabel(s))
                 url = ""
             },
             enabled = url.isNotBlank(),
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Filled.Download, contentDescription = null)
-            Text("  Download")
+            Text("  ${s.downloadBtn}")
         }
 
         if (lastAction.isNotBlank()) {

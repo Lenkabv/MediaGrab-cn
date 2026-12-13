@@ -25,12 +25,17 @@ object GifConverter {
         return sig == "GIF87a" || sig == "GIF89a"
     }
 
+    /**
+     * Converts [inputVideo] to an animated `.gif`.
+     * Passing `maxWidth <= 0` and `fps <= 0` preserves original resolution and frame rate
+     * with a 256-color full-statistics palette for maximum GIF quality.
+     */
     fun convertToGif(
         context: Context,
         inputVideo: File,
         outputDir: File,
-        maxWidth: Int = 480,
-        fps: Int = 15
+        maxWidth: Int = 0,
+        fps: Int = 0
     ): File {
         if (!inputVideo.exists() || inputVideo.length() <= 0) {
             throw IllegalArgumentException("Input video file is missing or empty.")
@@ -43,20 +48,36 @@ object GifConverter {
         if (!outputDir.exists()) outputDir.mkdirs()
         val output = File.createTempFile("gif_", ".gif", outputDir)
 
+        val prefixFilters = mutableListOf<String>()
+        if (fps > 0) prefixFilters += "fps=$fps"
+        if (maxWidth > 0) prefixFilters += "scale='min($maxWidth,iw)':-1:flags=lanczos"
+        val prefix = if (prefixFilters.isEmpty()) "" else prefixFilters.joinToString(",") + ","
+
         val attempts = listOf(
+            // Attempt 1: Maximum quality (native resolution + framerate when maxWidth/fps <= 0)
             listOf(
                 ffmpeg.absolutePath,
                 "-y",
                 "-i", inputVideo.absolutePath,
-                "-vf", "fps=$fps,scale='min($maxWidth,iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5",
+                "-vf", "${prefix}split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=full[p];[s1][p]paletteuse=dither=sierra2_4a",
                 "-loop", "0",
                 output.absolutePath
             ),
+            // Attempt 2: High-quality fallback capped at 1080px for very large inputs
             listOf(
                 ffmpeg.absolutePath,
                 "-y",
                 "-i", inputVideo.absolutePath,
-                "-vf", "fps=$fps,scale='min($maxWidth,iw)':-1:flags=lanczos",
+                "-vf", "scale='min(1080,iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3",
+                "-loop", "0",
+                output.absolutePath
+            ),
+            // Attempt 3: Universal compatibility fallback
+            listOf(
+                ffmpeg.absolutePath,
+                "-y",
+                "-i", inputVideo.absolutePath,
+                "-vf", "scale='min(720,iw)':-1:flags=lanczos",
                 "-loop", "0",
                 output.absolutePath
             )

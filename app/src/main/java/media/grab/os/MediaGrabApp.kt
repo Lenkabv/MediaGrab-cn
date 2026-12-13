@@ -1,6 +1,9 @@
 package media.grab.os
 
 import android.app.Application
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import media.grab.os.data.cookies.CookieStore
 import media.grab.os.di.AppContainer
 import media.grab.os.download.YtDlpEngine
 import media.grab.os.notif.NotificationHelper
@@ -13,13 +16,14 @@ class MediaGrabApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CookieStore.init(this)
         container = AppContainer(this)
         NotificationHelper.ensureChannel(this)
-        // Warm up yt-dlp off the main thread (first run unpacks python/ffmpeg).
+        // Load persisted language into AppStrings immediately and warm up yt-dlp off main thread.
         thread(start = true, isDaemon = true) {
+            runCatching { runBlocking { container.userPreferences.settings.first() } }
             runCatching {
                 if (YtDlpEngine.ensureInit(this)) {
-                    // Refresh extractors so new site changes keep working.
                     runCatching { YtDlpEngine.update(this) }
                 }
             }

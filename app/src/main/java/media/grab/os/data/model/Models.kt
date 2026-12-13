@@ -26,7 +26,7 @@ enum class DownloadFormat(val label: String) {
  */
 enum class Platform(val displayName: String, val hosts: List<String>) {
     YOUTUBE("YouTube", listOf("youtube.com", "youtu.be", "music.youtube.com", "m.youtube.com")),
-    INSTAGRAM("Instagram", listOf("instagram.com", "instagr.am", "ddinstagram.com")),
+    INSTAGRAM("Instagram", listOf("instagram.com", "instagr.am", "ddinstagram.com", "kkinstagram.com", "vxinstagram.com", "cdninstagram.com")),
     TIKTOK("TikTok", listOf("tiktok.com", "vm.tiktok.com", "vt.tiktok.com")),
     TWITTER("X / Twitter", listOf("twitter.com", "x.com", "t.co", "fxtwitter.com", "vxtwitter.com", "fixupx.com", "twimg.com")),
     REDDIT("Reddit", listOf("reddit.com", "redd.it", "old.reddit.com")),

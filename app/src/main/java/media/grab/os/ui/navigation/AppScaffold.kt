@@ -21,21 +21,31 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import media.grab.os.i18n.LocalStrings
+import media.grab.os.i18n.Strings
 import media.grab.os.ui.AppViewModel
 import media.grab.os.ui.downloads.DownloadsScreen
 import media.grab.os.ui.home.HomeScreen
 import media.grab.os.ui.paste.PasteUrlScreen
 import media.grab.os.ui.settings.SettingsScreen
 
-private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
-    HOME("home", "Home", Icons.Filled.Home),
-    DOWNLOADS("downloads", "Downloads", Icons.Filled.Download),
-    PASTE("paste", "Paste URL", Icons.Filled.ContentPaste),
-    SETTINGS("settings", "Settings", Icons.Filled.Settings)
+private enum class Tab(val route: String, val icon: ImageVector) {
+    HOME("home", Icons.Filled.Home),
+    DOWNLOADS("downloads", Icons.Filled.Download),
+    PASTE("paste", Icons.Filled.ContentPaste),
+    SETTINGS("settings", Icons.Filled.Settings);
+
+    fun label(s: Strings): String = when (this) {
+        HOME -> s.tabHome
+        DOWNLOADS -> s.tabDownloads
+        PASTE -> s.tabPaste
+        SETTINGS -> s.tabSettings
+    }
 }
 
 @Composable
 fun AppScaffold(vm: AppViewModel) {
+    val s = LocalStrings.current
     val navController = rememberNavController()
     Scaffold(
         bottomBar = {
@@ -44,6 +54,7 @@ fun AppScaffold(vm: AppViewModel) {
                 val current = backStack?.destination
                 Tab.entries.forEach { tab ->
                     val selected = current?.hierarchy?.any { it.route == tab.route } == true
+                    val label = tab.label(s)
                     NavigationBarItem(
                         selected = selected,
                         onClick = {
@@ -53,8 +64,8 @@ fun AppScaffold(vm: AppViewModel) {
                                 restoreState = true
                             }
                         },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
+                        icon = { Icon(tab.icon, contentDescription = label) },
+                        label = { Text(label) }
                     )
                 }
             }

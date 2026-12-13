@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -25,6 +26,8 @@ import media.grab.os.data.model.DownloadFormat
 import media.grab.os.data.model.Platform
 import media.grab.os.data.preferences.ThemeMode
 import media.grab.os.download.DownloadService
+import media.grab.os.i18n.AppStrings
+import media.grab.os.i18n.LocalStrings
 import media.grab.os.ui.navigation.AppScaffold
 import media.grab.os.ui.onboarding.OnboardingScreen
 import media.grab.os.ui.theme.MediaGrabTheme
@@ -52,12 +55,14 @@ class MainActivity : ComponentActivity() {
     /** "Quick grab": triggered by the floating bubble — download whatever link is on the clipboard. */
     private fun handleIntent(intent: Intent?) {
         if (intent?.action != ACTION_QUICK_GRAB) return
+        val s = AppStrings.current()
         val clip = readClipboardUrl()
         if (clip != null) {
             DownloadService.start(this, clip, DownloadFormat.BEST)
-            Toast.makeText(this, "Downloading from ${Platform.fromUrl(clip).displayName}…", Toast.LENGTH_LONG).show()
+            val msg = String.format(s.quickGrabDownloading, Platform.fromUrl(clip).displayName)
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
         } else {
-            Toast.makeText(this, "No link on clipboard. In the app tap ••• → Copy link, then tap the bubble again.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, s.quickGrabClipboardHint, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -89,12 +94,14 @@ fun MediaGrabRoot() {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
 
-    MediaGrabTheme(darkTheme = dark) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            if (!settings.onboardingDone) {
-                OnboardingScreen(onDone = { vm.completeOnboarding() })
-            } else {
-                AppScaffold(vm = vm)
+    CompositionLocalProvider(LocalStrings provides AppStrings.forLanguage(settings.language)) {
+        MediaGrabTheme(darkTheme = dark) {
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                if (!settings.onboardingDone) {
+                    OnboardingScreen(vm = vm, onDone = { vm.completeOnboarding() })
+                } else {
+                    AppScaffold(vm = vm)
+                }
             }
         }
     }

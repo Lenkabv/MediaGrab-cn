@@ -241,4 +241,48 @@ class TwitterExtractorTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `upgradeTwitterImageUrl requests original quality and parseFxTwitter picks highest variant`() {
+        assertEquals(
+            "https://pbs.twimg.com/media/Abc123?format=jpg&name=orig",
+            TwitterExtractor.upgradeTwitterImageUrl("https://pbs.twimg.com/media/Abc123?format=jpg&name=small")
+        )
+        assertEquals(
+            "https://pbs.twimg.com/media/Abc123.jpg?name=orig",
+            TwitterExtractor.upgradeTwitterImageUrl("https://pbs.twimg.com/media/Abc123.jpg")
+        )
+
+        val multiJson = """
+            {
+              "code": 200,
+              "tweet": {
+                "text": "Batch test",
+                "author": { "screen_name": "batcher" },
+                "media": {
+                  "all": [
+                    {
+                      "type": "gif",
+                      "url": "https://video.twimg.com/tweet_video/G1.mp4",
+                      "variants": [
+                        { "bitrate": 1000, "content_type": "video/mp4", "url": "https://video.twimg.com/tweet_video/G1_low.mp4" },
+                        { "bitrate": 5000, "content_type": "video/mp4", "url": "https://video.twimg.com/tweet_video/G1_high.mp4" }
+                      ]
+                    },
+                    {
+                      "type": "photo",
+                      "url": "https://pbs.twimg.com/media/P1?format=jpg&name=medium"
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val list = TwitterExtractor.parseFxTwitter(multiJson, "999")
+        assertEquals(2, list.size)
+        assertEquals(MediaType.GIF, list[0].mediaType)
+        assertEquals("https://video.twimg.com/tweet_video/G1_high.mp4", list[0].downloadUrl)
+        assertEquals(MediaType.IMAGE, list[1].mediaType)
+        assertEquals("https://pbs.twimg.com/media/P1?format=jpg&name=orig", list[1].downloadUrl)
+    }
 }
