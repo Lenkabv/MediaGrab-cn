@@ -2,7 +2,7 @@ package media.grab.os.data.model
 
 import kotlinx.serialization.Serializable
 
-enum class MediaType { IMAGE, VIDEO, AUDIO, UNKNOWN }
+enum class MediaType { IMAGE, VIDEO, AUDIO, GIF, UNKNOWN }
 
 enum class DownloadStatus { QUEUED, EXTRACTING, DOWNLOADING, COMPLETED, FAILED }
 
@@ -13,9 +13,11 @@ enum class DownloadFormat(val label: String) {
     Q720("Up to 720p"),
     Q480("Up to 480p"),
     AUDIO_M4A("Audio · M4A"),
-    AUDIO_MP3("Audio · MP3");
+    AUDIO_MP3("Audio · MP3"),
+    GIF("GIF (animated)");
 
     val isAudio: Boolean get() = this == AUDIO_M4A || this == AUDIO_MP3
+    val isGif: Boolean get() = this == GIF
 }
 
 /**
@@ -26,7 +28,7 @@ enum class Platform(val displayName: String, val hosts: List<String>) {
     YOUTUBE("YouTube", listOf("youtube.com", "youtu.be", "music.youtube.com", "m.youtube.com")),
     INSTAGRAM("Instagram", listOf("instagram.com", "instagr.am", "ddinstagram.com")),
     TIKTOK("TikTok", listOf("tiktok.com", "vm.tiktok.com", "vt.tiktok.com")),
-    TWITTER("X / Twitter", listOf("twitter.com", "x.com", "t.co", "fxtwitter.com", "vxtwitter.com")),
+    TWITTER("X / Twitter", listOf("twitter.com", "x.com", "t.co", "fxtwitter.com", "vxtwitter.com", "fixupx.com", "twimg.com")),
     REDDIT("Reddit", listOf("reddit.com", "redd.it", "old.reddit.com")),
     FACEBOOK("Facebook", listOf("facebook.com", "fb.watch", "fb.com", "m.facebook.com")),
     PINTEREST("Pinterest", listOf("pinterest.com", "pin.it")),

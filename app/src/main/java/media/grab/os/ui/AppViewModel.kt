@@ -32,9 +32,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun retry(id: String) {
         val item = repo.get(id) ?: return
-        val fmt = if (item.mediaType == media.grab.os.data.model.MediaType.AUDIO)
-            media.grab.os.data.model.DownloadFormat.AUDIO_M4A
-        else media.grab.os.data.model.DownloadFormat.BEST
+        val fmt = when (item.mediaType) {
+            media.grab.os.data.model.MediaType.AUDIO -> media.grab.os.data.model.DownloadFormat.AUDIO_M4A
+            media.grab.os.data.model.MediaType.GIF -> media.grab.os.data.model.DownloadFormat.GIF
+            else -> media.grab.os.data.model.DownloadFormat.BEST
+        }
         DownloadService.start(getApplication(), item.url, fmt, retryId = id)
     }
 

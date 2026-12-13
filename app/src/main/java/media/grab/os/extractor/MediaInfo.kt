@@ -8,7 +8,8 @@ data class MediaInfo(
     val mediaType: MediaType,
     val title: String = "",
     val thumbnailUrl: String? = null,
-    val suggestedExtension: String? = null
+    val suggestedExtension: String? = null,
+    val isAnimatedGif: Boolean = false
 )
 
 class ExtractionException(message: String) : Exception(message)

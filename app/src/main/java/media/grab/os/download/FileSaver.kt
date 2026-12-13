@@ -30,6 +30,7 @@ object FileSaver {
                 "png" -> "image/png"; "gif" -> "image/gif"; "webp" -> "image/webp"
                 else -> "image/jpeg"
             }
+            MediaType.GIF -> "image/gif"
             MediaType.UNKNOWN -> "application/octet-stream"
         }
     }
@@ -37,7 +38,7 @@ object FileSaver {
     /** Copies [source] into the public Download/MediaGrab folder; returns the saved Uri/path string. */
     fun saveFile(context: Context, source: File, displayName: String, mediaType: MediaType): String {
         val ext = source.extension.ifBlank { defaultExt(mediaType) }
-        val safeName = sanitize(if (displayName.contains('.')) displayName else "$displayName.$ext")
+        val safeName = buildSafeFileName(displayName, ext)
         val mime = mimeFor(mediaType, ext)
 
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -89,10 +90,31 @@ object FileSaver {
         return f
     }
 
-    private fun defaultExt(mediaType: MediaType): String = when (mediaType) {
-        MediaType.VIDEO -> "mp4"; MediaType.AUDIO -> "m4a"; MediaType.IMAGE -> "jpg"; MediaType.UNKNOWN -> "bin"
+    internal fun buildSafeFileName(displayName: String, ext: String): String {
+        val cleanExt = ext.lowercase().removePrefix(".").ifBlank { "bin" }
+        val trimmed = displayName.trim()
+        val base = if (trimmed.endsWith(".$cleanExt", ignoreCase = true)) {
+            trimmed.dropLast(cleanExt.length + 1)
+        } else {
+            trimmed
+        }
+        val maxBaseLen = (180 - cleanExt.length - 1).coerceAtLeast(16)
+        val safeBase = sanitize(base, maxBaseLen)
+        return "$safeBase.$cleanExt"
     }
 
-    private fun sanitize(name: String): String =
-        name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(180).ifBlank { "mediagrab_${System.currentTimeMillis()}" }
+    private fun defaultExt(mediaType: MediaType): String = when (mediaType) {
+        MediaType.VIDEO -> "mp4"
+        MediaType.AUDIO -> "m4a"
+        MediaType.IMAGE -> "jpg"
+        MediaType.GIF -> "gif"
+        MediaType.UNKNOWN -> "bin"
+    }
+
+    private fun sanitize(name: String, maxLen: Int = 180): String =
+        name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .trim()
+            .take(maxLen)
+            .trimEnd('.')
+            .ifBlank { "mediagrab_${System.currentTimeMillis()}" }
 }

@@ -66,7 +66,12 @@ fun PasteUrlScreen(vm: AppViewModel) {
                     label = { Text("Media URL") },
                     placeholder = { Text("https://…") },
                     singleLine = false,
-                    supportingText = platform?.let { { Text("Detected: ${it.displayName}") } }
+                    supportingText = platform?.let {
+                        {
+                            val note = if (it == Platform.TWITTER) " · GIF posts auto-save as .gif" else ""
+                            Text("Detected: ${it.displayName}$note")
+                        }
+                    }
                 )
                 OutlinedButton(onClick = { url = readClipboard(context) }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.ContentPaste, contentDescription = null)

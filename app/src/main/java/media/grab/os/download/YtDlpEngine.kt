@@ -72,6 +72,7 @@ object YtDlpEngine {
         DownloadFormat.Q720 -> "bv*[height<=720]+ba/b[height<=720]/b"
         DownloadFormat.Q480 -> "bv*[height<=480]+ba/b[height<=480]/b"
         DownloadFormat.AUDIO_M4A, DownloadFormat.AUDIO_MP3 -> "bestaudio/best"
+        DownloadFormat.GIF -> "bv*[ext=mp4]/bv*/b"
     }
 
     fun download(
@@ -118,6 +119,35 @@ object YtDlpEngine {
             ?: throw IllegalStateException("yt-dlp produced no file.")
 
         val title = produced.nameWithoutExtension.replace('_', ' ').trim()
+        if (format.isGif) {
+            if (GifConverter.isRealGif(produced)) {
+                return YtResult(produced, title)
+            }
+            val converted = runCatching {
+                GifConverter.convertToGif(context, produced, workDir)
+            }.getOrElse { convErr ->
+                Log.w(TAG, "Direct FFmpeg GIF conversion failed, trying yt-dlp --recode-video gif: ${convErr.message}")
+                val recodeDir = File(workDir, "recode").apply { mkdirs() }
+                val recodeReq = YoutubeDLRequest(url).apply {
+                    addOption("-o", File(recodeDir, "%(title).80s.%(ext)s").absolutePath)
+                    addOption("--no-playlist")
+                    addOption("--no-mtime")
+                    addOption("--restrict-filenames")
+                    addOption("--no-warnings")
+                    addOption("--no-part")
+                    addOption("-f", formatSelector(format))
+                    addOption("--recode-video", "gif")
+                }
+                YoutubeDL.getInstance().execute(recodeReq, "${processId}_gif") { _, _, _ -> }
+                val recoded = recodeDir.listFiles()
+                    ?.firstOrNull { it.isFile && it.length() > 0 && GifConverter.isRealGif(it) }
+                    ?: throw convErr
+                produced.delete()
+                return YtResult(recoded, title)
+            }
+            produced.delete()
+            return YtResult(converted, title)
+        }
         return YtResult(produced, title)
     }
 

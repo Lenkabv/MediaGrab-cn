@@ -18,6 +18,7 @@ import media.grab.os.data.model.MediaType
 import media.grab.os.data.model.Platform
 import media.grab.os.data.repository.DownloadRepository
 import media.grab.os.extractor.ExtractorRegistry
+import media.grab.os.extractor.MediaInfo
 import media.grab.os.network.HttpClient
 import media.grab.os.notif.NotificationHelper
 import java.io.File
@@ -58,7 +59,11 @@ class DownloadService : Service() {
         val platform = Platform.fromUrl(url)
         val id = retryId ?: UUID.randomUUID().toString()
         val notifId = id.hashCode() and 0xFFFF
-        val baseType = if (format.isAudio) MediaType.AUDIO else MediaType.VIDEO
+        val baseType = when {
+            format.isAudio -> MediaType.AUDIO
+            format.isGif -> MediaType.GIF
+            else -> MediaType.VIDEO
+        }
 
         var item = repo.get(id)?.copy(
             status = DownloadStatus.EXTRACTING, progress = 0, errorMessage = null, mediaType = baseType
@@ -69,6 +74,37 @@ class DownloadService : Service() {
         repo.upsert(item)
         updateForeground(platform.displayName, 0)
 
+        // Fast path for X / Twitter: avoids yt-dlp cold start and cleanly detects native GIFs.
+        if (platform == Platform.TWITTER && !format.isAudio) {
+            val fastResult = runCatching {
+                val mediaList = ExtractorRegistry.extract(url)
+                val selected = pickMediaForFormat(mediaList, format)
+                val shouldUseDirect = format.isGif ||
+                    selected.isAnimatedGif ||
+                    selected.mediaType == MediaType.GIF ||
+                    selected.mediaType == MediaType.IMAGE ||
+                    format == DownloadFormat.BEST
+                if (!shouldUseDirect) {
+                    return@runCatching false
+                }
+                downloadDirectMedia(item, platform, format, selected, notifId)
+                true
+            }
+            if (fastResult.getOrDefault(false)) {
+                stopIfIdle()
+                return
+            }
+            val fastErr = fastResult.exceptionOrNull()
+            if (format.isGif && fastErr is NoGifMediaException) {
+                finishFailure(item, fastErr.message ?: "No GIF or video found in this X post.", notifId)
+                stopIfIdle()
+                return
+            }
+            if (fastErr != null) {
+                android.util.Log.w("DownloadService", "Twitter fast path failed, falling back to yt-dlp: ${fastErr.message}")
+            }
+        }
+
         var ytError: String? = null
         val ytOk = runCatching {
             item = item.copy(status = DownloadStatus.DOWNLOADING)
@@ -78,7 +114,11 @@ class DownloadService : Service() {
                 repo.upsert(item)
                 updateForeground(item.title.ifBlank { platform.displayName }, p)
             }
-            val type = if (format.isAudio) MediaType.AUDIO else guessType(res.file.extension)
+            val type = when {
+                format.isAudio -> MediaType.AUDIO
+                format.isGif -> MediaType.GIF
+                else -> guessType(res.file.extension)
+            }
             val savedUri = FileSaver.saveFile(this, res.file, res.title.ifBlank { defaultName(platform) }, type)
             res.file.parentFile?.deleteRecursively()
             finishSuccess(item.copy(title = res.title, mediaType = type, fileName = res.file.name), savedUri, notifId)
@@ -96,21 +136,9 @@ class DownloadService : Service() {
             } else runCatching {
                 item = item.copy(status = DownloadStatus.EXTRACTING)
                 repo.upsert(item)
-                val media = ExtractorRegistry.extract(url).first()
-                item = item.copy(
-                    status = DownloadStatus.DOWNLOADING,
-                    title = media.title.ifBlank { item.title },
-                    mediaType = media.mediaType,
-                    thumbnailUrl = media.thumbnailUrl
-                )
-                repo.upsert(item)
-                val temp = downloadToTemp(media.downloadUrl, media.suggestedExtension ?: extOf(media.mediaType)) { p ->
-                    item = item.copy(progress = p); repo.upsert(item)
-                    updateForeground(item.title.ifBlank { platform.displayName }, p)
-                }
-                val saved = FileSaver.saveFile(this, temp, item.title.ifBlank { defaultName(platform) }, media.mediaType)
-                temp.delete()
-                finishSuccess(item.copy(fileName = temp.name), saved, notifId)
+                val mediaList = ExtractorRegistry.extract(url)
+                val media = pickMediaForFormat(mediaList, format)
+                downloadDirectMedia(item, platform, format, media, notifId)
             }.onFailure { err ->
                 val msg = buildString {
                     append(err.message ?: "Download failed.")
@@ -120,6 +148,85 @@ class DownloadService : Service() {
             }
         }
         stopIfIdle()
+    }
+
+    private class NoGifMediaException(message: String) : IllegalStateException(message)
+
+    private fun pickMediaForFormat(mediaList: List<MediaInfo>, format: DownloadFormat): MediaInfo {
+        return if (format.isGif) {
+            mediaList.firstOrNull { it.isAnimatedGif || it.mediaType == MediaType.GIF }
+                ?: mediaList.firstOrNull { it.mediaType == MediaType.VIDEO }
+                ?: throw NoGifMediaException("No GIF or video found in this X post.")
+        } else {
+            mediaList.firstOrNull { it.isAnimatedGif || it.mediaType == MediaType.GIF }
+                ?: mediaList.first()
+        }
+    }
+
+    private fun downloadDirectMedia(
+        initialItem: Download,
+        platform: Platform,
+        format: DownloadFormat,
+        media: MediaInfo,
+        notifId: Int
+    ) {
+        val wantGif = format.isGif || (media.isAnimatedGif && format == DownloadFormat.BEST)
+        var item = initialItem.copy(
+            status = DownloadStatus.DOWNLOADING,
+            title = media.title.ifBlank { initialItem.title },
+            mediaType = if (wantGif) MediaType.GIF else media.mediaType,
+            thumbnailUrl = media.thumbnailUrl
+        )
+        repo.upsert(item)
+
+        val downloadExt = media.suggestedExtension ?: extOf(media.mediaType)
+        val temp = downloadToTemp(media.downloadUrl, downloadExt) { p ->
+            item = item.copy(progress = p)
+            repo.upsert(item)
+            updateForeground(item.title.ifBlank { platform.displayName }, p)
+        }
+
+        val baseName = item.title.ifBlank { defaultName(platform) }
+        if (wantGif) {
+            if (GifConverter.isRealGif(temp)) {
+                val saved = FileSaver.saveFile(this, temp, baseName, MediaType.GIF)
+                val fileName = FileSaver.buildSafeFileName(baseName, "gif")
+                temp.delete()
+                finishSuccess(item.copy(mediaType = MediaType.GIF, fileName = fileName), saved, notifId)
+                return
+            }
+
+            updateForeground("Converting to GIF…", 92)
+            val conversion = runCatching { GifConverter.convertToGif(this, temp, cacheDir) }
+            val gifFile = conversion.getOrNull()
+            if (gifFile != null) {
+                temp.delete()
+                val saved = FileSaver.saveFile(this, gifFile, baseName, MediaType.GIF)
+                val fileName = FileSaver.buildSafeFileName(baseName, "gif")
+                gifFile.delete()
+                finishSuccess(item.copy(mediaType = MediaType.GIF, fileName = fileName), saved, notifId)
+                return
+            }
+
+            if (format.isGif) {
+                temp.delete()
+                throw conversion.exceptionOrNull() ?: IllegalStateException("GIF conversion failed.")
+            }
+
+            android.util.Log.w(
+                "DownloadService",
+                "Auto-GIF conversion failed, saving MP4 instead: ${conversion.exceptionOrNull()?.message}"
+            )
+            val saved = FileSaver.saveFile(this, temp, baseName, MediaType.VIDEO)
+            val fileName = FileSaver.buildSafeFileName(baseName, temp.extension.ifBlank { "mp4" })
+            temp.delete()
+            finishSuccess(item.copy(mediaType = MediaType.VIDEO, fileName = fileName), saved, notifId)
+        } else {
+            val saved = FileSaver.saveFile(this, temp, baseName, media.mediaType)
+            val fileName = FileSaver.buildSafeFileName(baseName, temp.extension.ifBlank { extOf(media.mediaType) })
+            temp.delete()
+            finishSuccess(item.copy(mediaType = media.mediaType, fileName = fileName), saved, notifId)
+        }
     }
 
     private fun downloadToTemp(url: String, ext: String, onProgress: (Int) -> Unit): File {
@@ -181,12 +288,17 @@ class DownloadService : Service() {
     private fun guessType(ext: String): MediaType = when (ext.lowercase()) {
         "mp4", "webm", "mkv", "mov", "m4v" -> MediaType.VIDEO
         "mp3", "m4a", "aac", "wav", "ogg", "opus" -> MediaType.AUDIO
-        "jpg", "jpeg", "png", "gif", "webp" -> MediaType.IMAGE
+        "gif" -> MediaType.GIF
+        "jpg", "jpeg", "png", "webp" -> MediaType.IMAGE
         else -> MediaType.VIDEO
     }
 
     private fun extOf(type: MediaType) = when (type) {
-        MediaType.VIDEO -> "mp4"; MediaType.AUDIO -> "m4a"; MediaType.IMAGE -> "jpg"; MediaType.UNKNOWN -> "bin"
+        MediaType.VIDEO -> "mp4"
+        MediaType.AUDIO -> "m4a"
+        MediaType.IMAGE -> "jpg"
+        MediaType.GIF -> "gif"
+        MediaType.UNKNOWN -> "bin"
     }
 
     private fun defaultName(platform: Platform) =

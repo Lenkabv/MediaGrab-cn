@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Gif
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -74,6 +75,12 @@ private fun ConfirmDialog(url: String, onDownload: (DownloadFormat) -> Unit, onC
         },
         dismissButton = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (platform == Platform.TWITTER) {
+                    OutlinedButton(onClick = { onDownload(DownloadFormat.GIF) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.Gif, contentDescription = null)
+                        Text("  Save as GIF")
+                    }
+                }
                 OutlinedButton(onClick = { onDownload(DownloadFormat.AUDIO_M4A) }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.MusicNote, contentDescription = null)
                     Text("  Audio only")
