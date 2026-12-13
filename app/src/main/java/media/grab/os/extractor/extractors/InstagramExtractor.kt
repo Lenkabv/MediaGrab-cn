@@ -92,9 +92,9 @@ class InstagramExtractor : Extractor {
                 }
             }.getOrNull().orEmpty()
 
-            val lsd = Regex(""""LSD",\[\],\{"token":"([^"]+)"\}""")
+            val lsd = Regex("\"LSD\",\\[\\],\\{\"token\":\"([^\"]+)\"\\}")
                 .find(homeHtml)?.groupValues?.getOrNull(1)
-                ?: Regex(""""l":"([^"]+)"""").find(homeHtml)?.groupValues?.getOrNull(1)
+                ?: Regex("\"l\":\"([^\"]+)\"").find(homeHtml)?.groupValues?.getOrNull(1)
                 ?: "AVqbxe3J_YA"
 
             val rulingBody = runCatching {
@@ -261,13 +261,13 @@ class InstagramExtractor : Extractor {
 
         internal fun parseEmbedHtml(html: String, shortcode: String): List<MediaInfo> {
             val title = "ig_$shortcode"
-            val vidMatch = Regex(""""video_url"\s*:\s*"([^"]+)"""").find(html)?.groupValues?.getOrNull(1)
+            val vidMatch = Regex("\"video_url\"\\s*:\\s*\"([^\"]+)\"").find(html)?.groupValues?.getOrNull(1)
                 ?: Regex("""<video[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1)
             if (!vidMatch.isNullOrBlank()) {
                 val url = unescapeJsonUrl(vidMatch)
                 return listOf(MediaInfo(url, MediaType.VIDEO, title, suggestedExtension = "mp4"))
             }
-            val imgMatch = Regex(""""display_url"\s*:\s*"([^"]+)"""").find(html)?.groupValues?.getOrNull(1)
+            val imgMatch = Regex("\"display_url\"\\s*:\\s*\"([^\"]+)\"").find(html)?.groupValues?.getOrNull(1)
             if (!imgMatch.isNullOrBlank()) {
                 val url = unescapeJsonUrl(imgMatch)
                 return listOf(MediaInfo(url, MediaType.IMAGE, title, thumbnailUrl = url, suggestedExtension = guessImageExt(url)))
