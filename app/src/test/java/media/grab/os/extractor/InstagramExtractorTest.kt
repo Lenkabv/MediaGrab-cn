@@ -128,6 +128,30 @@ class InstagramExtractorTest {
     }
 
     @Test
+    fun `CookieStore parses flexible cookie formats including Netscape HttpOnly and raw sessionid`() {
+        val netscapeTxt = """
+            # Netscape HTTP Cookie File
+            .example.com	TRUE	/	TRUE	1893456000	other	ignore
+            #HttpOnly_.instagram.com	TRUE	/	TRUE	1893456000	sessionid	12345%3Aabc
+            .instagram.com	TRUE	/	TRUE	1893456000	csrftoken	tok999
+        """.trimIndent()
+        val parsedNetscape = CookieStore.parseFlexibleCookieInput(netscapeTxt)
+        assertEquals("12345%3Aabc", parsedNetscape["sessionid"])
+        assertEquals("tok999", parsedNetscape["csrftoken"])
+        assertFalse(parsedNetscape.containsKey("other"))
+
+        val headerInput = "Cookie: csrftoken=c1; sessionid=s1; ds_user_id=u1"
+        val parsedHeader = CookieStore.parseFlexibleCookieInput(headerInput)
+        assertEquals("s1", parsedHeader["sessionid"])
+        assertEquals("c1", parsedHeader["csrftoken"])
+
+        val bareToken = CookieStore.parseFlexibleCookieInput("987654321%3Atoken%3A28")
+        assertEquals("987654321%3Atoken%3A28", bareToken["sessionid"])
+
+        assertTrue(CookieStore.parseFlexibleCookieInput("   ").isEmpty())
+    }
+
+    @Test
     fun `AppStrings supports ZH and EN localization`() {
         val zh = AppStrings.forLanguage(AppLanguage.ZH)
         val en = AppStrings.forLanguage(AppLanguage.EN)

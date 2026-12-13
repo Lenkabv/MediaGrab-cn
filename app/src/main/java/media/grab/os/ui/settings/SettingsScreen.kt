@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -16,12 +17,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,6 +59,8 @@ fun SettingsScreen(vm: AppViewModel) {
     var engineMsg by remember { mutableStateOf("") }
     var updating by remember { mutableStateOf(false) }
     var igLoggedIn by remember { mutableStateOf(CookieStore.hasInstagramSession(context)) }
+    var showCookieDialog by remember { mutableStateOf(false) }
+    var cookieInput by remember { mutableStateOf("") }
 
     val igLoginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -111,6 +117,15 @@ fun SettingsScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(if (igLoggedIn) s.instagramReloginBtn else s.instagramLoginBtn)
+            }
+            OutlinedButton(
+                onClick = {
+                    cookieInput = ""
+                    showCookieDialog = true
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(s.instagramImportCookieBtn)
             }
             if (igLoggedIn) {
                 TextButton(
@@ -200,6 +215,50 @@ fun SettingsScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text(s.licenseBtn) }
         }
+    }
+
+    if (showCookieDialog) {
+        AlertDialog(
+            onDismissRequest = { showCookieDialog = false },
+            title = { Text(s.instagramImportCookieTitle) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        s.instagramImportCookieHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = cookieInput,
+                        onValueChange = { cookieInput = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text(s.instagramImportCookiePlaceholder) },
+                        maxLines = 6
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (CookieStore.saveInstagramCookiesFlexible(context, cookieInput)) {
+                            igLoggedIn = true
+                            showCookieDialog = false
+                            Toast.makeText(context, s.instagramLoginSuccessToast, Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, s.instagramLoginNotYetToast, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    enabled = cookieInput.isNotBlank()
+                ) {
+                    Text(s.saveBtn)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCookieDialog = false }) {
+                    Text(s.cancel)
+                }
+            }
+        )
     }
 }
 

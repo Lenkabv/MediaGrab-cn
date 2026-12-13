@@ -32,6 +32,13 @@ object CookieStore {
         return true
     }
 
+    fun saveInstagramCookiesFlexible(context: Context, rawInput: String): Boolean {
+        val map = parseFlexibleCookieInput(rawInput)
+        if (map["sessionid"].isNullOrBlank()) return false
+        igFile(context).writeText(toNetscapeCookieFile(map))
+        return true
+    }
+
     fun hasInstagramSession(context: Context? = appContext): Boolean {
         val ctx = context ?: return false
         val f = igFile(ctx)
@@ -76,6 +83,41 @@ object CookieStore {
                 removeAllCookies(null)
                 flush()
             }
+        }
+    }
+
+    internal fun parseFlexibleCookieInput(raw: String): Map<String, String> {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return emptyMap()
+
+        if (trimmed.contains('\t')) {
+            val netscapeMap = LinkedHashMap<String, String>()
+            trimmed.lineSequence().forEach { line ->
+                val cleanLine = if (line.startsWith("#HttpOnly_", ignoreCase = true)) {
+                    line.substring(10)
+                } else {
+                    line
+                }
+                if (cleanLine.isBlank() || cleanLine.startsWith("#")) return@forEach
+                val parts = cleanLine.split('\t')
+                if (parts.size >= 7 && parts[0].contains("instagram.com", ignoreCase = true)) {
+                    val name = parts[5].trim()
+                    val value = parts[6].trim()
+                    if (name.isNotEmpty()) netscapeMap[name] = value
+                }
+            }
+            if (netscapeMap.isNotEmpty()) return netscapeMap
+        }
+
+        if (trimmed.contains('=')) {
+            val cleaned = trimmed.replaceFirst(Regex("""^cookie:\s*""", RegexOption.IGNORE_CASE), "")
+            return parseCookieHeader(cleaned)
+        }
+
+        return if (!trimmed.any { it.isWhitespace() || it == ';' }) {
+            mapOf("sessionid" to trimmed)
+        } else {
+            emptyMap()
         }
     }
 
