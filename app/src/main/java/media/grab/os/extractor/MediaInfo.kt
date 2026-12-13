@@ -12,4 +12,4 @@ data class MediaInfo(
     val isAnimatedGif: Boolean = false
 )
 
-class ExtractionException(message: String) : Exception(message)
+open class ExtractionException(message: String) : Exception(message)
