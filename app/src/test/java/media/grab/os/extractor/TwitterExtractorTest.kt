@@ -210,7 +210,7 @@ class TwitterExtractorTest {
         assertEquals("https://video.twimg.com/high.mp4", res[1].downloadUrl)
 
         assertEquals(MediaType.IMAGE, res[2].mediaType)
-        assertEquals("https://pbs.twimg.com/media/S3.jpg", res[2].downloadUrl)
+        assertEquals("https://pbs.twimg.com/media/S3.jpg?name=orig", res[2].downloadUrl)
     }
 
     @Test
