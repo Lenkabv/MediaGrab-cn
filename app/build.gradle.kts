@@ -17,8 +17,14 @@ android {
         versionName = "1.0.2"
         vectorDrawables { useSupportLibrary = true }
         ndk {
-            // yt-dlp ships native python/ffmpeg/aria2c binaries; cover real-world phones.
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            // yt-dlp ships native python/ffmpeg/aria2c binaries; cover real-world phones by default,
+            // and allow `-PabiFilters=x86_64` for fast native local emulator builds.
+            val abiOverride = providers.gradleProperty("abiFilters").orNull
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+            abiFilters += abiOverride.ifEmpty { listOf("arm64-v8a", "armeabi-v7a") }
         }
     }
 
