@@ -18,10 +18,17 @@
 # Shizuku IPC binder interfaces
 -keep class rikka.shizuku.** { *; }
 
+# Apache Commons Compress & Commons IO (youtubedl-android extracts zip.so archives via reflection)
+-keep class org.apache.commons.compress.** { *; }
+-keepclassmembers class org.apache.commons.compress.** { *; }
+-keep class org.apache.commons.io.** { *; }
+
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 -dontwarn com.fasterxml.jackson.**
 -dontwarn rikka.shizuku.**
+-dontwarn org.apache.commons.compress.**
+-dontwarn org.apache.commons.io.**
 -dontwarn javax.lang.model.**
 -dontwarn java.beans.**

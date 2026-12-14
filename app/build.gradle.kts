@@ -25,7 +25,7 @@ android {
         applicationId = "media.grab.os"
         minSdk = 26
         targetSdk = 35
-        versionCode = 104
+        versionCode = 105
         versionName = "1.0.4"
         vectorDrawables { useSupportLibrary = true }
         if (abiOverride.isNotEmpty()) {
