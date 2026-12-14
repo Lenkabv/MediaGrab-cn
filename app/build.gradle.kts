@@ -1,9 +1,21 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val abiOverride = providers.gradleProperty("abiFilters").orNull
+    ?.split(",")
+    ?.map { it.trim() }
+    ?.filter { it.isNotEmpty() }
+    .orEmpty()
 
 android {
     namespace = "media.grab.os"
@@ -13,18 +25,48 @@ android {
         applicationId = "media.grab.os"
         minSdk = 26
         targetSdk = 35
-        versionCode = 103
-        versionName = "1.0.3"
+        versionCode = 104
+        versionName = "1.0.4"
         vectorDrawables { useSupportLibrary = true }
-        ndk {
-            // yt-dlp ships native python/ffmpeg/aria2c binaries; cover real-world phones by default,
-            // and allow `-PabiFilters=x86_64` for fast native local emulator builds.
-            val abiOverride = providers.gradleProperty("abiFilters").orNull
-                ?.split(",")
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                .orEmpty()
-            abiFilters += abiOverride.ifEmpty { listOf("arm64-v8a", "armeabi-v7a") }
+        if (abiOverride.isNotEmpty()) {
+            ndk {
+                // Allow `-PabiFilters=x86_64` for fast native local emulator builds;
+                // incompatible with `splits.abi` when active, so toggle mutually exclusively.
+                abiFilters += abiOverride
+            }
+        }
+    }
+
+    if (abiOverride.isEmpty()) {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "armeabi-v7a")
+                isUniversalApk = false
+            }
+        }
+    }
+
+    signingConfigs {
+        val ksPath = keystoreProps.getProperty("storeFile")
+            ?: System.getenv("KEYSTORE_FILE")
+        val ksPass = keystoreProps.getProperty("storePassword")
+            ?: System.getenv("KEYSTORE_PASSWORD")
+        val ksAlias = keystoreProps.getProperty("keyAlias")
+            ?: System.getenv("KEY_ALIAS")
+        val ksKeyPass = keystoreProps.getProperty("keyPassword")
+            ?: System.getenv("KEY_PASSWORD")
+        if (!ksPath.isNullOrBlank() && !ksPass.isNullOrBlank() &&
+            !ksAlias.isNullOrBlank() && !ksKeyPass.isNullOrBlank() &&
+            file(ksPath).exists()
+        ) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = ksAlias
+                keyPassword = ksKeyPass
+            }
         }
     }
 
@@ -35,9 +77,10 @@ android {
             isMinifyEnabled = false
         }
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -68,6 +111,8 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "META-INF/INDEX.LIST"
             excludes += "META-INF/DEPENDENCIES"
+            excludes += "/DebugProbesKt.bin"
+            excludes += "/kotlin-tooling-metadata.json"
         }
         jniLibs {
             useLegacyPackaging = true
