@@ -15,13 +15,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check if Release already exists
+        id: relcheck
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release ${GITHUB_REF_NAME} already exists; skipping auto-build to preserve published APKs."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up JDK 17
+        if: steps.relcheck.outputs.exists != 'true'
         uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Set up Android SDK
+        if: steps.relcheck.outputs.exists != 'true'
         run: |
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
@@ -33,15 +47,18 @@ jobs:
           fi
 
       - name: Set up Gradle
+        if: steps.relcheck.outputs.exists != 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
           validate-wrappers: false
 
       - name: Make gradlew executable
+        if: steps.relcheck.outputs.exists != 'true'
         run: chmod +x ./gradlew
 
       - name: Decode release keystore if configured
         id: keystore
+        if: steps.relcheck.outputs.exists != 'true'
         run: |
           if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
@@ -49,9 +66,11 @@ jobs:
           fi
 
       - name: Run unit tests
+        if: steps.relcheck.outputs.exists != 'true'
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Build release APKs
+        if: steps.relcheck.outputs.exists != 'true'
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.file }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -60,6 +79,7 @@ jobs:
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: Prepare release APKs
+        if: steps.relcheck.outputs.exists != 'true'
         run: |
           mkdir -p dist
           ARM64_APK=$(find app/build/outputs/apk/release -name '*arm64-v8a*.apk' | head -n1)
@@ -73,6 +93,7 @@ jobs:
           ls -lh dist/
 
       - name: Create GitHub Release
+        if: steps.relcheck.outputs.exists != 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.apk
